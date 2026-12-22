@@ -1,0 +1,21 @@
+topology:
+  mode: "virtual"
+
+wan:
+  dhcp_enable: false
+  dns_enable: false
+  tftp_enable: false
+
+lan:
+  dhcp_client: false
+
+dut:
+  platform: "noop"
+
+wire_rate:
+  bitrate: "200M"
+  duration_s: 3
+  omit_s: 1
+  min_throughput_ratio: 0.70
+  mcast_rate_mbps: 40.0
+  mcast_packets: 500

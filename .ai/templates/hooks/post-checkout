@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+if [[ "${3:-1}" == "1" ]]; then
+    _AI_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    _AI_WS_BIN=""
+    if [[ -x "${_AI_REPO_ROOT}/.ai/ai-workspace" ]]; then
+        _AI_WS_BIN="${_AI_REPO_ROOT}/.ai/ai-workspace"
+    else
+        _AI_STORAGE_ROOT="${AI_WORKSPACE_ROOT:-${HOME}/.ai_workspaces}"
+        _AI_STORAGE_ROOT="${_AI_STORAGE_ROOT%/}"
+        _AI_CANDIDATE="${AI_WORKSPACE_DIR:-${_AI_STORAGE_ROOT}/$(basename -- "${_AI_REPO_ROOT}")}/.ai/ai-workspace"
+        if [[ -x "${_AI_CANDIDATE}" ]]; then
+            _AI_WS_BIN="${_AI_CANDIDATE}"
+        elif command -v ai-workspace >/dev/null 2>&1; then
+            _AI_WS_BIN="$(command -v ai-workspace)"
+        fi
+    fi
+    if [[ -n "${_AI_WS_BIN}" ]]; then
+        "${_AI_WS_BIN}" branch --check "${3:-1}" || true
+    fi
+fi

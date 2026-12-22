@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gateway_config conf_version="1.0">
+  <firmware_catalog model="GATEWAY">
+    <firmware_sequence no="1" version="2.00.00" url="https://@CWMP_SERVER_IP@:@FILE_SERVER_PORT@/image/firmware_2.00.00.bin" filesize="1048576" forcedUpgrade="false"/>
+    <firmware_sequence no="2" version="2.00.08" url="https://@CWMP_SERVER_IP@:@FILE_SERVER_PORT@/image/firmware_2.00.08.bin" filesize="1048576" forcedUpgrade="false"/>
+  </firmware_catalog>
+
+  <periodicinform>
+    <enable>true</enable>
+    <interval>86400</interval>
+    <time>02:00:00</time>
+  </periodicinform>
+
+  <system>
+    <tod>
+      <time1 address="@CWMP_SERVER_IP@" protocol="NTP" port="123"/>
+    </tod>
+  </system>
+
+  <control_traffic>50000</control_traffic>
+  <dhcp_lease>86400</dhcp_lease>
+
+  <tr069>
+    <aps_domain>prov.@WAN_DNS_DOMAIN@</aps_domain>
+    <stun_domain>stun.@WAN_DNS_DOMAIN@</stun_domain>
+    <rcs_domain>acs.@WAN_DNS_DOMAIN@</rcs_domain>
+    <STUNMaximumKeepAlivePeriod>3600</STUNMaximumKeepAlivePeriod>
+    <STUNMinimumKeepAlivePeriod>3600</STUNMinimumKeepAlivePeriod>
+    <HolePunchingPeriod>30</HolePunchingPeriod>
+    <HolePunchingTTL>3</HolePunchingTTL>
+    <connection_request>
+      <cr_address1>@CR_ALLOWED_SUBNET1@</cr_address1>
+      <cr_address2>@CR_ALLOWED_SUBNET2@</cr_address2>
+    </connection_request>
+  </tr069>
+
+  <diaglog enable="true">
+    <diaglog_url>https://@CWMP_SERVER_IP@:@FILE_SERVER_PORT@/read_gw</diaglog_url>
+    <diaglog_period>180</diaglog_period>
+  </diaglog>
+</gateway_config>

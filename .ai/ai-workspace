@@ -1,0 +1,639 @@
+#!/usr/bin/env bash
+# ai-workspace - Unified Deep CLI Module for AI Workspace Lifecycle
+set -Eeuo pipefail
+
+SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${SCRIPT_PATH}")" && pwd -P)"
+
+# Source internal modules
+if [[ -f "${SCRIPT_DIR}/lib/common.sh" ]]; then
+    LIB_DIR="${SCRIPT_DIR}/lib"
+elif [[ -f "${SCRIPT_DIR}/../lib/common.sh" ]]; then
+    LIB_DIR="${SCRIPT_DIR}/../lib"
+elif [[ -f "${SCRIPT_DIR}/.ai/lib/common.sh" ]]; then
+    LIB_DIR="${SCRIPT_DIR}/.ai/lib"
+else
+    printf "[!] Error: Unable to locate lib/ directory for ai-workspace.\n" >&2
+    exit 1
+fi
+
+source "${LIB_DIR}/common.sh"
+source "${LIB_DIR}/symbol_extractor.sh"
+source "${LIB_DIR}/knowledge_registry.sh"
+source "${LIB_DIR}/branch_manager.sh"
+source "${LIB_DIR}/workspace_provisioner.sh"
+
+setup_err_trap
+
+usage() {
+    printf "%s\n" \
+        "ai-workspace - Unified AI Workspace Management Tool (Out-of-Tree & In-Tree)" \
+        "" \
+        "Usage:" \
+        "  ai-workspace [OPTIONS] <COMMAND> [ARGUMENTS...]" \
+        "" \
+        "Commands:" \
+        "  init [--in-tree] [dir]       Provision Out-of-Tree or In-Tree AI Workspace for target repository" \
+        "  migrate [--in-tree] [dir]    Upgrade workspace (or convert Out-of-Tree to In-Tree with --in-tree)" \
+        "  bootstrap <domain> <paths>   Extract symbols and generate domain knowledge skeleton" \
+        "  slice <symbol|file:line>     Extract exact function/struct code block for surgical context reading" \
+        "  refresh-coords [domain]      Auto-heal drifted symbol line numbers across domain files" \
+        "  sync [--force] [DIFF_MODE]   Synchronize staleness flags based on Git diff (--cached or commit range)" \
+        "  checkout [-b] [branch]       Switch or create a memory branch (defaults to active codebase branch)" \
+        "  branch [list|delete <name>]  Inspect codebase/memory branch alignment or manage memory branches" \
+        "  save [-m <msg>] [paths...]   Stage and commit manual knowledge edits in external memory repo" \
+        "  reindex                      Reconcile and synchronize index.md with all domain files" \
+        "  status                       Display summary of registered domains, branch state, and statuses" \
+        "  help                         Show this help message" \
+        "" \
+        "Options:" \
+        "  --in-tree                    Store self-contained .ai/ directly in codebase root (committable with project)" \
+        "  -r, --storage-root <dir>     Base directory for all workspaces (default: \$AI_WORKSPACE_ROOT or ~/.ai_workspaces)" \
+        "  -s, --storage-dir <dir>      Exact external storage directory for this project (overrides --storage-root)" \
+        "  -d, --dry-run                Preview actions without modifying files or git state" \
+        "  -h, --help                   Show command help" \
+        "" \
+        "Environment:" \
+        "  AI_WORKSPACE_ROOT            Persistent base directory for all workspaces (recommended for ~/.bashrc)" \
+        "  AI_WORKSPACE_DIR             Exact external storage path override for a single project" \
+        "" \
+        "Examples:" \
+        "  ai-workspace init /path/to/my_project" \
+        "  ai-workspace init --in-tree /path/to/my_project" \
+        "  ai-workspace migrate --in-tree /path/to/existing_project" \
+        "  ai-workspace --storage-root /data/ai_workspaces init /path/to/my_project" \
+        "  ai-workspace bootstrap net/driver drivers/net/ethernet/core/" \
+        "  ai-workspace slice net_rx_action" \
+        "  ai-workspace refresh-coords net/driver" \
+        "  ai-workspace sync --cached" \
+        "  ai-workspace branch" \
+        "  ai-workspace checkout -b --from main" \
+        "  ai-workspace save -m \"Update driver call flows\"" \
+        "  ai-workspace reindex" \
+        "  ai-workspace status"
+    exit "${1:-0}"
+}
+
+# Helper to render domain document without heredoc
+render_domain_doc() {
+    local domain="$1"
+    local paths="$2"
+    local date_str="$3"
+    local f_structs="$4"
+    local f_callbacks="$5"
+    local f_pub="$6"
+    local f_static="$7"
+
+    printf "# Module: %s\n" "${domain}"
+    printf "**Source paths:** \`%s\`\n" "${paths}"
+    printf "**Last updated:** %s\n" "${date_str}"
+    printf "**Overall Status:** \`[SKELETON - UNVERIFIED]\`\n\n"
+    printf "## 1. Core Execution Flows (Call Graph)\n"
+    printf -- "- \`[STATIC]\` **Initialization Flow / Entry Point:** *(To be documented by agent)*\n\n"
+    printf "## 2. Data Structures & Memory Ownership\n"
+    cat "${f_structs}"
+    printf "\n\n## 3. Branching Points & Function Pointer Callbacks\n"
+    cat "${f_callbacks}"
+    printf "\n\n## 4. Symbol Coordinates\n"
+    printf "### Public API:\n"
+    cat "${f_pub}"
+    printf "\n\n### Internal / Static:\n"
+    cat "${f_static}"
+    printf "\n"
+}
+
+# Global option parsing
+COMMAND=""
+declare -a COMMAND_ARGS=()
+export AI_WORKSPACE_IN_TREE="${AI_WORKSPACE_IN_TREE:-false}"
+export CLI_STORAGE_OVERRIDE="${CLI_STORAGE_OVERRIDE:-false}"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -d|--dry-run)
+            export DRY_RUN=true
+            shift
+            ;;
+        --in-tree)
+            export AI_WORKSPACE_IN_TREE=true
+            shift
+            ;;
+        -r|--storage-root)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                log_error "Option '$1' requires a directory path argument."
+                usage 1
+            fi
+            export AI_WORKSPACE_ROOT="$2"
+            export CLI_STORAGE_OVERRIDE=true
+            shift 2
+            ;;
+        --storage-root=*)
+            opt_val="${1#*=}"
+            if [[ -z "${opt_val}" ]]; then
+                log_error "Option '--storage-root' requires a non-empty directory path."
+                usage 1
+            fi
+            export AI_WORKSPACE_ROOT="${opt_val}"
+            export CLI_STORAGE_OVERRIDE=true
+            shift
+            ;;
+        -s|--storage-dir)
+            if [[ $# -lt 2 || -z "$2" ]]; then
+                log_error "Option '$1' requires a directory path argument."
+                usage 1
+            fi
+            export AI_WORKSPACE_DIR="$2"
+            export CLI_STORAGE_OVERRIDE=true
+            shift 2
+            ;;
+        --storage-dir=*)
+            opt_val="${1#*=}"
+            if [[ -z "${opt_val}" ]]; then
+                log_error "Option '--storage-dir' requires a non-empty directory path."
+                usage 1
+            fi
+            export AI_WORKSPACE_DIR="${opt_val}"
+            export CLI_STORAGE_OVERRIDE=true
+            shift
+            ;;
+        -h|--help)
+            if [[ -z "${COMMAND}" ]]; then
+                usage 0
+            else
+                COMMAND_ARGS+=("$1")
+                shift
+            fi
+            ;;
+        --)
+            shift
+            while [[ $# -gt 0 ]]; do
+                COMMAND_ARGS+=("$1")
+                shift
+            done
+            break
+            ;;
+        -*)
+            if [[ -z "${COMMAND}" ]]; then
+                log_error "Unknown option: $1"
+                usage 1
+            else
+                COMMAND_ARGS+=("$1")
+                shift
+            fi
+            ;;
+        *)
+            if [[ -z "${COMMAND}" ]]; then
+                COMMAND="$1"
+            else
+                COMMAND_ARGS+=("$1")
+            fi
+            shift
+            ;;
+    esac
+done
+
+if [[ -z "${COMMAND}" ]]; then
+    usage 1
+fi
+
+# Command Dispatcher
+case "${COMMAND}" in
+    init)
+        target_dir=""
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace init [OPTIONS] [target_codebase_directory]\n\n"
+                printf "Provisions an Out-of-Tree or In-Tree AI Workspace for target repository.\n\n"
+                printf "Options:\n"
+                printf "  --in-tree             Create self-contained .ai/ directly in codebase root (committable with project)\n"
+                printf "  -d, --dry-run         Preview actions without modifying files or git state\n"
+                exit 0
+            elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
+                export DRY_RUN=true
+            elif [[ "${arg}" == "--in-tree" ]]; then
+                export AI_WORKSPACE_IN_TREE=true
+            elif [[ -z "${target_dir}" && "${arg}" != -* ]]; then
+                target_dir="${arg}"
+            fi
+        done
+        if [[ "${AI_WORKSPACE_IN_TREE}" == "true" && "${CLI_STORAGE_OVERRIDE}" == "true" ]]; then
+            log_error "Option '--in-tree' cannot be combined with '--storage-root' or '--storage-dir' on 'init'."
+            exit 1
+        fi
+        resolve_workspace_env "${target_dir}"
+        provision_workspace "${SCRIPT_DIR}"
+        ;;
+
+    migrate)
+        target_dir=""
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace migrate [OPTIONS] [target_codebase_directory]\n\n"
+                printf "Upgrades an existing AI Workspace to the latest CLI engine, schema, skills, and hooks without losing domain knowledge.\n"
+                printf "Pass --in-tree to convert an existing out-of-tree workspace into a committable in-tree .ai/ directory.\n\n"
+                printf "Options:\n"
+                printf "  --in-tree             Convert an out-of-tree workspace to in-tree (or upgrade an existing in-tree workspace)\n"
+                printf "  -d, --dry-run         Preview migration actions without modifying files or git state\n"
+                exit 0
+            elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
+                export DRY_RUN=true
+            elif [[ "${arg}" == "--in-tree" ]]; then
+                export AI_WORKSPACE_IN_TREE=true
+            elif [[ -z "${target_dir}" && "${arg}" != -* ]]; then
+                target_dir="${arg}"
+            fi
+        done
+        resolve_workspace_env "${target_dir}"
+        migrate_workspace "${SCRIPT_DIR}"
+        ;;
+
+    bootstrap)
+        local_args=()
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace bootstrap [OPTIONS] <domain_name> <path_1> [path_2 ...]\n\n"
+                printf "Extracts symbols and generates domain knowledge skeleton.\n"
+                exit 0
+            elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
+                export DRY_RUN=true
+            elif [[ "${arg}" != -* ]]; then
+                local_args+=("${arg}")
+            fi
+        done
+
+        if [[ ${#local_args[@]} -lt 2 ]]; then
+            log_error "Usage: ai-workspace bootstrap <domain_name> <path_1> [path_2 ...]"
+            exit 1
+        fi
+        domain_name="${local_args[0]}"
+        target_paths=("${local_args[@]:1}")
+
+        resolve_workspace_env ""
+        out_file="${DOMAINS_DIR}/${domain_name}.md"
+        rel_out_file=".ai/domains/${domain_name}.md"
+        today="$(date +%Y-%m-%d)"
+
+        valid_paths=()
+        for p in "${target_paths[@]}"; do
+            if [[ -e "${p}" ]]; then
+                rel_p="$(realpath --relative-to="${CODEBASE_ROOT}" "${p}" 2>/dev/null || printf '%s' "${p#./}")"
+                valid_paths+=("${rel_p#./}")
+            elif [[ -e "${CODEBASE_ROOT}/${p#./}" ]]; then
+                valid_paths+=("${p#./}")
+            fi
+        done
+
+        if [[ ${#valid_paths[@]} -eq 0 ]]; then
+            log_error "No valid paths found from input arguments."
+            exit 1
+        fi
+
+        cd -- "${CODEBASE_ROOT}"
+
+        # Ensure domain directory and symlinks exist
+        if [[ "${DRY_RUN}" == "false" ]]; then
+            mkdir -p "$(dirname -- "${out_file}")"
+            if ! is_in_tree_mode; then
+                [[ ! -L "${CODEBASE_ROOT}/.ai" && -d "${AI_DIR}" ]] && ln -sfn "${AI_DIR}" "${CODEBASE_ROOT}/.ai"
+                [[ ! -L "${CODEBASE_ROOT}/AGENTS.md" && -f "${EXTERNAL_BASE}/AGENTS.md" ]] && ln -sfn "${EXTERNAL_BASE}/AGENTS.md" "${CODEBASE_ROOT}/AGENTS.md"
+            fi
+        fi
+
+        tmpdir="$(mktemp -d)" || { log_error "Failed to create secure temporary directory."; exit 1; }
+        trap 'rm -rf -- "${tmpdir}"' EXIT
+
+        tmp_structs="${tmpdir}/structs.txt"
+        tmp_pub_funcs="${tmpdir}/pub_funcs.txt"
+        tmp_static_funcs="${tmpdir}/static_funcs.txt"
+        tmp_callbacks="${tmpdir}/callbacks.txt"
+        touch "${tmp_structs}" "${tmp_pub_funcs}" "${tmp_static_funcs}" "${tmp_callbacks}"
+
+        # Internal Seam: Call Symbol Extractor
+        extract_symbols "${tmp_structs}" "${tmp_pub_funcs}" "${tmp_static_funcs}" "${tmp_callbacks}" "${valid_paths[@]}"
+
+        if [[ "${DRY_RUN}" == "true" ]]; then
+            log_info "[DRY-RUN] Preview of generated domain file for '${domain_name}':"
+            render_domain_doc "${domain_name}" "${valid_paths[*]}" "${today}" \
+                "${tmp_structs}" "${tmp_callbacks}" "${tmp_pub_funcs}" "${tmp_static_funcs}"
+            log_info "[DRY-RUN] Target output path: ${out_file}"
+        else
+            render_domain_doc "${domain_name}" "${valid_paths[*]}" "${today}" \
+                "${tmp_structs}" "${tmp_callbacks}" "${tmp_pub_funcs}" "${tmp_static_funcs}" > "${out_file}"
+            domain_keywords="$(generate_domain_keywords "${tmp_structs}" "${tmp_pub_funcs}" "${tmp_callbacks}" "${valid_paths[*]}")"
+            registry_register_domain "${domain_name}" "${valid_paths[*]}" "${rel_out_file}" "${domain_keywords}"
+            registry_commit_changes "Bootstrap skeleton for domain '${domain_name}'" "${out_file}" "${INDEX_FILE}"
+            log_success "Domain knowledge skeleton created at: ${out_file}"
+            log_info "Suggested Next Prompt: \"Complete knowledge for ${domain_name} in ${rel_out_file} using './.ai/ai-workspace slice', trace core execution flows, and promote to [STATIC].\""
+        fi
+        ;;
+
+    slice)
+        slice_target=""
+        slice_max="160"
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace slice <symbol_name | file:line[-end]> [max_lines]\n\n"
+                printf "Extracts the exact function, struct, or class definition block with line numbers.\n"
+                exit 0
+            elif [[ -z "${slice_target}" && "${arg}" != -* ]]; then
+                slice_target="${arg}"
+            elif [[ "${arg}" =~ ^[0-9]+$ ]]; then
+                slice_max="${arg}"
+            fi
+        done
+
+        if [[ -z "${slice_target}" ]]; then
+            log_error "Usage: ai-workspace slice <symbol_name | file:line[-end]> [max_lines]"
+            exit 1
+        fi
+
+        resolve_workspace_env ""
+        cd -- "${CODEBASE_ROOT}"
+        slice_source_entity "${slice_target}" "${slice_max}"
+        ;;
+
+    refresh-coords)
+        target_dom=""
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace refresh-coords [OPTIONS] [domain_name]\n\n"
+                printf "Automatically heals drifted symbol line coordinates across domain markdown files.\n"
+                exit 0
+            elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
+                export DRY_RUN=true
+            elif [[ -z "${target_dom}" && "${arg}" != -* ]]; then
+                target_dom="${arg}"
+            fi
+        done
+
+        resolve_workspace_env ""
+        refreshed_cnt="$(registry_refresh_coords "${target_dom}")"
+        if [[ "${refreshed_cnt}" -gt 0 && "${DRY_RUN}" == "false" ]]; then
+            log_success "Refreshed symbol coordinates in ${refreshed_cnt} domain(s)."
+        else
+            log_info "All symbol coordinates are up-to-date."
+        fi
+        ;;
+
+    sync)
+        diff_mode="--cached"
+        force_sync=false
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace sync [OPTIONS] [DIFF_MODE]\n\n"
+                printf "Synchronizes staleness flags based on Git diff (--cached or commit range).\n"
+                printf "Skips automatically if codebase and memory branches diverge unless --force is passed.\n\n"
+                printf "Options:\n"
+                printf "  -f, --force           Run sync even when codebase and memory branches do not match\n"
+                printf "  -d, --dry-run         Preview staleness updates without modifying files\n"
+                exit 0
+            elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
+                export DRY_RUN=true
+            elif [[ "${arg}" == "-f" || "${arg}" == "--force" ]]; then
+                force_sync=true
+            elif [[ "${arg}" != -* ]]; then
+                diff_mode="${arg}"
+            fi
+        done
+
+        resolve_workspace_env ""
+
+        if ! command -v git >/dev/null 2>&1 || ! git -C "${CODEBASE_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            exit 0
+        fi
+
+        if [[ "${DRY_RUN}" == "false" ]] && ! is_in_tree_mode; then
+            [[ ! -e "${CODEBASE_ROOT}/.ai" && -d "${AI_DIR}" ]] && ln -sfn "${AI_DIR}" "${CODEBASE_ROOT}/.ai"
+            [[ ! -e "${CODEBASE_ROOT}/AGENTS.md" && -f "${EXTERNAL_BASE}/AGENTS.md" ]] && ln -sfn "${EXTERNAL_BASE}/AGENTS.md" "${CODEBASE_ROOT}/AGENTS.md"
+        fi
+
+        if [[ "${force_sync}" == "false" ]] && has_external_memory_git; then
+            cb_branch="$(kb_codebase_branch)"
+            mem_branch="$(kb_memory_branch)"
+            if [[ -z "${cb_branch}" ]]; then
+                log_warn "Skipping sync: codebase is in detached HEAD while .ai memory is on '${mem_branch:-HEAD}' (use '--force' to override)."
+                exit 0
+            elif [[ -n "${mem_branch}" && "${cb_branch}" != "${mem_branch}" ]]; then
+                log_warn "Skipping sync: codebase branch '${cb_branch}' does not match .ai memory branch '${mem_branch}' (use 'ai-workspace checkout [-b]' or 'ai-workspace sync --force')."
+                exit 0
+            fi
+        fi
+
+        if [[ "${diff_mode}" == "--cached" ]]; then
+            changed_raw="$(git -C "${CODEBASE_ROOT}" diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)"
+        else
+            changed_raw="$(git -C "${CODEBASE_ROOT}" diff "${diff_mode}" --name-only --diff-filter=ACMR 2>/dev/null || true)"
+        fi
+
+        mapfile -t changed_files < <(printf "%s\n" "${changed_raw}" | grep -E '\.(c|h|cpp|hpp|cc|cxx|py|sh|bash)$' || true)
+        if [[ ${#changed_files[@]} -eq 0 || -z "${changed_files[0]}" ]]; then
+            exit 0
+        fi
+
+        # Internal Seam: Call Knowledge Registry
+        modified_count="$(registry_mark_stale "${diff_mode}" "${changed_files[@]}")"
+        if [[ "${modified_count}" -gt 0 && "${DRY_RUN}" == "false" ]]; then
+            if is_in_tree_mode; then
+                log_info "Updated ${modified_count} modified domain(s) in .ai/ (review and stage with git)."
+            else
+                log_info "Synchronized ${modified_count} modified domain(s) to AI git repository."
+            fi
+        fi
+        ;;
+
+    checkout)
+        create_branch=false
+        target_branch=""
+        from_base=""
+        idx=0
+        while [[ ${idx} -lt ${#COMMAND_ARGS[@]} ]]; do
+            arg="${COMMAND_ARGS[${idx}]}"
+            case "${arg}" in
+                -h|--help)
+                    printf "Usage: ai-workspace checkout [OPTIONS] [-b] [branch_name] [--from <base_branch>]\n\n"
+                    printf "Switches or creates a branch in the external AI memory repository.\n"
+                    printf "When branch_name is omitted, targets the active codebase branch.\n\n"
+                    printf "Options:\n"
+                    printf "  -b, --create          Create a new memory branch inheriting from --from or current HEAD\n"
+                    printf "  --from <base_branch>  Base branch or commit to fork from (requires -b)\n"
+                    printf "  -d, --dry-run         Preview branch operation without modifying git state\n"
+                    exit 0
+                    ;;
+                -d|--dry-run)
+                    export DRY_RUN=true
+                    ;;
+                -b|--create)
+                    create_branch=true
+                    ;;
+                --from)
+                    idx=$((idx + 1))
+                    if [[ ${idx} -ge ${#COMMAND_ARGS[@]} || -z "${COMMAND_ARGS[${idx}]}" ]]; then
+                        log_error "Option '--from' requires a base branch or commit argument."
+                        exit 1
+                    fi
+                    from_base="${COMMAND_ARGS[${idx}]}"
+                    ;;
+                --from=*)
+                    from_base="${arg#*=}"
+                    if [[ -z "${from_base}" ]]; then
+                        log_error "Option '--from' requires a non-empty base branch or commit."
+                        exit 1
+                    fi
+                    ;;
+                -*)
+                    log_error "Unknown option for checkout: ${arg}"
+                    exit 1
+                    ;;
+                *)
+                    if [[ -z "${target_branch}" ]]; then
+                        target_branch="${arg}"
+                    else
+                        log_error "Unexpected extra argument for checkout: ${arg}"
+                        exit 1
+                    fi
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+
+        resolve_workspace_env ""
+        kb_branch_checkout "${create_branch}" "${target_branch}" "${from_base}" || exit $?
+        ;;
+
+    branch)
+        branch_action="list"
+        force_delete=false
+        del_target=""
+        check_flag="1"
+        idx=0
+        while [[ ${idx} -lt ${#COMMAND_ARGS[@]} ]]; do
+            arg="${COMMAND_ARGS[${idx}]}"
+            case "${arg}" in
+                -h|--help)
+                    printf "Usage: ai-workspace branch [list | delete [-D|--force] <branch_name>]\n\n"
+                    printf "Inspects codebase vs. memory branch alignment or manages local memory branches.\n\n"
+                    printf "Subcommands:\n"
+                    printf "  list                  Show branch alignment and list all memory branches (default)\n"
+                    printf "  delete [-D] <branch>  Delete a memory branch (-D forces deletion of unmerged branch)\n"
+                    exit 0
+                    ;;
+                -d|--dry-run)
+                    export DRY_RUN=true
+                    ;;
+                list)
+                    branch_action="list"
+                    ;;
+                delete)
+                    branch_action="delete"
+                    ;;
+                -D|--force)
+                    force_delete=true
+                    ;;
+                --check)
+                    branch_action="check"
+                    if [[ $((idx + 1)) -lt ${#COMMAND_ARGS[@]} && "${COMMAND_ARGS[$((idx + 1))]}" != -* ]]; then
+                        idx=$((idx + 1))
+                        check_flag="${COMMAND_ARGS[${idx}]}"
+                    fi
+                    ;;
+                -*)
+                    log_error "Unknown option for branch: ${arg}"
+                    exit 1
+                    ;;
+                *)
+                    if [[ "${branch_action}" == "delete" && -z "${del_target}" ]]; then
+                        del_target="${arg}"
+                    else
+                        log_error "Unexpected argument for branch: ${arg}"
+                        exit 1
+                    fi
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+
+        resolve_workspace_env ""
+        case "${branch_action}" in
+            list)   kb_branch_list || exit $? ;;
+            delete) kb_branch_delete "${force_delete}" "${del_target}" || exit $? ;;
+            check)  kb_branch_check_hook "${check_flag}" ;;
+        esac
+        ;;
+
+    save)
+        save_msg=""
+        save_paths=()
+        idx=0
+        while [[ ${idx} -lt ${#COMMAND_ARGS[@]} ]]; do
+            arg="${COMMAND_ARGS[${idx}]}"
+            case "${arg}" in
+                -h|--help)
+                    printf "Usage: ai-workspace save [OPTIONS] [-m <message>] [paths...]\n\n"
+                    printf "Stages and commits manual knowledge changes in the external AI memory repository.\n\n"
+                    printf "Options:\n"
+                    printf "  -m, --message <msg>   Commit message (defaults to timestamped branch snapshot)\n"
+                    printf "  -d, --dry-run         Preview pending changes without staging or committing\n"
+                    exit 0
+                    ;;
+                -d|--dry-run)
+                    export DRY_RUN=true
+                    ;;
+                -m|--message)
+                    idx=$((idx + 1))
+                    if [[ ${idx} -ge ${#COMMAND_ARGS[@]} || -z "${COMMAND_ARGS[${idx}]}" ]]; then
+                        log_error "Option '${arg}' requires a commit message."
+                        exit 1
+                    fi
+                    save_msg="${COMMAND_ARGS[${idx}]}"
+                    ;;
+                --message=*|-m=*)
+                    save_msg="${arg#*=}"
+                    if [[ -z "${save_msg}" ]]; then
+                        log_error "Commit message cannot be empty."
+                        exit 1
+                    fi
+                    ;;
+                -*)
+                    log_error "Unknown option for save: ${arg}"
+                    exit 1
+                    ;;
+                *)
+                    save_paths+=("${arg}")
+                    ;;
+            esac
+            idx=$((idx + 1))
+        done
+
+        resolve_workspace_env ""
+        kb_save_changes "${save_msg}" "${save_paths[@]}" || exit $?
+        ;;
+
+    status)
+        resolve_workspace_env ""
+        registry_print_status
+        ;;
+
+    reindex)
+        for arg in "${COMMAND_ARGS[@]}"; do
+            if [[ "${arg}" == "-h" || "${arg}" == "--help" ]]; then
+                printf "Usage: ai-workspace reindex [OPTIONS]\n\n"
+                printf "Reconciles and synchronizes index.md with all domain markdown files.\n"
+                exit 0
+            elif [[ "${arg}" == "-d" || "${arg}" == "--dry-run" ]]; then
+                export DRY_RUN=true
+            fi
+        done
+
+        resolve_workspace_env ""
+        registry_reindex
+        ;;
+
+    help)
+        usage 0
+        ;;
+
+    *)
+        log_error "Unknown command: ${COMMAND}"
+        usage 1
+        ;;
+esac

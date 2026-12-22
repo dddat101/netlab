@@ -1,0 +1,85 @@
+services:
+  mongo:
+    image: mongo:6.0
+    container_name: netlab-genieacs-mongo
+    restart: unless-stopped
+    volumes:
+      - netlab-genieacs-mongo-data:/data/db
+    networks:
+      netlab-genieacs-net:
+        ipv4_address: "@CWMP_MONGO_IP@"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+
+  genieacs:
+    image: drumsergio/genieacs:latest
+    container_name: netlab-genieacs-server
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      GENIEACS_MONGODB_CONNECTION_URL: "mongodb://mongo:27017/genieacs"
+      GENIEACS_UI_JWT_SECRET: "netlab_tr069_jwt_secret_token"
+      GENIEACS_CWMP_PORT: "@CWMP_HTTP_PORT@"
+      GENIEACS_NBI_PORT: "@GENIEACS_NBI_PORT@"
+      GENIEACS_FS_PORT: "@GENIEACS_FS_PORT@"
+      GENIEACS_UI_PORT: "@GENIEACS_UI_PORT@"
+      GENIEACS_EXT_DIR: "/opt/genieacs/ext"
+      GENIEACS_CWMP_AUTH_TYPE: "DIGEST"
+      GENIEACS_CWMP_CONNECTION_REQUEST_AUTH_TYPE: "DIGEST"
+      GENIEACS_DEBUG_FILE: "/var/log/genieacs/genieacs-debug.yaml"
+      GENIEACS_DEBUG_FORMAT: "yaml"
+      GENIEACS_LOG_LEVEL: "debug"
+      GENIEACS_CWMP_ACCESS_LOG_FILE: "/var/log/genieacs/genieacs-cwmp-access.log"
+      GENIEACS_NBI_ACCESS_LOG_FILE: "/var/log/genieacs/genieacs-nbi-access.log"
+      GENIEACS_FS_ACCESS_LOG_FILE: "/var/log/genieacs/genieacs-fs-access.log"
+      GENIEACS_UI_ACCESS_LOG_FILE: "/var/log/genieacs/genieacs-ui-access.log"
+    ports:
+      - "@CWMP_HTTP_PORT@:@CWMP_HTTP_PORT@"
+      - "@GENIEACS_NBI_PORT@:@GENIEACS_NBI_PORT@"
+      - "@GENIEACS_FS_PORT@:@GENIEACS_FS_PORT@"
+      - "@GENIEACS_UI_PORT@:@GENIEACS_UI_PORT@"
+    volumes:
+      - "@PROVISIONS_DIR@:/opt/genieacs/ext:ro"
+      - netlab-genieacs-data:/opt/genieacs/data
+      - "@GENIEACS_LOG_DIR@:/var/log/genieacs"
+    networks:
+      netlab-genieacs-net:
+        ipv4_address: "@CWMP_GENIEACS_IP@"
+
+  nginx:
+    image: nginx:alpine
+    container_name: netlab-genieacs-tls-proxy
+    restart: unless-stopped
+    depends_on:
+      - genieacs
+    ports:
+      - "@ACS_HTTPS_PORT@:@ACS_HTTPS_PORT@"
+      - "@FILE_SERVER_PORT@:@FILE_SERVER_PORT@"
+      - "@ACS_HTTP_PORT@:@ACS_HTTP_PORT@"
+    volumes:
+      - "@NGINX_CONF@:/etc/nginx/nginx.conf:ro"
+      - "@CERTS_DIR@:/etc/nginx/certs:ro"
+      - "@FILES_DIR@:/var/www/files:ro"
+      - "@NGINX_LOG_DIR@:/var/log/nginx"
+    networks:
+      netlab-genieacs-net:
+        ipv4_address: "@CWMP_PROXY_IP@"
+
+networks:
+  netlab-genieacs-net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: "@CWMP_DOCKER_BRIDGE@"
+    ipam:
+      config:
+        - subnet: "@CWMP_DOCKER_SUBNET@"
+          gateway: "@CWMP_DOCKER_GATEWAY@"
+
+volumes:
+  netlab-genieacs-mongo-data:
+  netlab-genieacs-data:

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -e
+_AI_REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+if [[ -x "${_AI_REPO_ROOT}/.ai/scripts/sync_ai_kb.sh" ]]; then
+    _AI_SYNC_SCRIPT="${_AI_REPO_ROOT}/.ai/scripts/sync_ai_kb.sh"
+else
+    _AI_STORAGE_ROOT="${AI_WORKSPACE_ROOT:-${HOME}/.ai_workspaces}"
+    _AI_STORAGE_ROOT="${_AI_STORAGE_ROOT%/}"
+    _AI_SYNC_SCRIPT="${AI_WORKSPACE_DIR:-${_AI_STORAGE_ROOT}/$(basename -- "${_AI_REPO_ROOT}")}/.ai/scripts/sync_ai_kb.sh"
+fi
+if [[ -x "${_AI_SYNC_SCRIPT}" ]]; then
+    "${_AI_SYNC_SCRIPT}" --cached
+fi

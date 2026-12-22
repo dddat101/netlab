@@ -1,0 +1,170 @@
+topology:
+  mode: "virtual"
+  ip_version: "dual"
+  wan_bridge: "br-test-wan"
+  lan_bridge: "br-test-lan"
+  lan2_bridge: "br-test-lan2"
+  wan_ns: "ns-wan"
+  dut_ns: "ns-dut"
+  pc_ns: "ns-pc"
+  pc2_ns: "ns-pc2"
+  stb_ns: "ns-stb"
+  wlan2g_ns: "ns-wlan2g"
+  wlan5g_ns: "ns-wlan5g"
+  wlan6g_ns: "ns-wlan6g"
+  phone1_ns: "ns-phone1"
+  phone2_ns: "ns-phone2"
+  wan_if: ""
+  lan_if: ""
+  lan2_if: ""
+  stb_if: ""
+  vlan_trunk_if: ""
+  vlan_ids: [10, 20, 31, 32, 33]
+  wan_rate_limit: "1000mbit"
+  wan_burst_buffer: "512kb"
+  pc_rate_limit: "1000mbit"
+  pc_burst_buffer: "512kb"
+  stb_rate_limit: "100mbit"
+  stb_burst_buffer: "512kb"
+  stb_queue_limit: "4mb"
+  restore_interfaces_on_cleanup: true
+
+wan:
+  dhcp_enable: false
+  dhcp_backend: "auto"
+  dns_enable: true
+  dns_domain: "netlab.test"
+  dhcp_option43_acs_url: ""
+  tftp_enable: false
+  tftp_port: 69
+  tftp_root: ""
+  tftp_allow_write: true
+  internet_enable: false
+  internet_uplink_if: ""
+  internet_transit_cidr: "100.64.250.0/30"
+  internet_upstream_dns: ["8.8.8.8", "1.1.1.1"]
+  internet_block_private: true
+  ipv4_ip: "10.10.0.1"
+  ipv4_prefix: 24
+  ipv4_subnet: "10.10.0.0/24"
+  ipv4_pool_start: "10.10.0.100"
+  ipv4_pool_end: "10.10.0.200"
+  ipv4_dns: "10.10.0.1"
+  ipv4_dns2: "8.8.8.8"
+  dut_wan_ip: "10.10.0.100"
+  ipv6_mode: "dual-stack"
+  ipv6_cidr: "2001:db8:10::1/64"
+  ipv6_prefix: "2001:db8:10::/64"
+  ipv6_pool_start: "2001:db8:10::1000"
+  ipv6_pool_end: "2001:db8:10::1fff"
+  ipv6_dns: "2001:db8:10::1"
+  ipv6_dns2: ""
+  dut_wan_ipv6: "2001:db8:10::2/64"
+  pd_prefix: "2001:db8:100::"
+  pd_prefix_len: 56
+  pd_delegated_len: 60
+  aftr_name: "aftr.example.com"
+  dhcp_valid_lifetime_sec: 43200
+  dhcp_renew_timer_sec: 21600
+  dhcp_rebind_timer_sec: 34560
+  dhcp6_preferred_lifetime_sec: 28800
+  ra_lifetime_sec: 1800
+  ra_min_interval_sec: 3
+  ra_max_interval_sec: 10
+  ra_managed_flag: ""
+  ra_other_config_flag: ""
+  ra_autonomous_flag: ""
+
+lan:
+  dhcp_client: false
+  gateway_ip: "192.168.1.1"
+  prefix: 24
+  gateway_ipv6: "2001:db8:100::1/64"
+  host_bridge_ip: "192.168.1.250"
+  pc_ip: "192.168.1.10"
+  stb_ip: "192.168.1.20"
+  wlan2g_ip: "192.168.1.31"
+  wlan5g_ip: "192.168.1.32"
+  wlan6g_ip: "192.168.1.33"
+  phone1_ip: "192.168.1.41"
+  phone2_ip: "192.168.1.42"
+
+coex:
+  lan2_dhcp_client: true
+  gateway_ip: "192.168.2.1"
+  prefix: 24
+  host_bridge_ip: "192.168.2.250"
+  pc2_ip: "192.168.2.10"
+
+remote:
+  enabled: false
+  host: ""
+  user: "network"
+  port: 22
+  key_path: "~/.ssh/id_ed25519"
+  lan_dev: "eno1"
+  ssh_opts:
+    - "-o"
+    - "BatchMode=yes"
+    - "-o"
+    - "ConnectTimeout=5"
+    - "-o"
+    - "StrictHostKeyChecking=accept-new"
+
+dut:
+  platform: "noop"
+  host: "192.168.1.1"
+  user: "root"
+  port: 22
+  key_path: ""
+
+wire_rate:
+  engine: "auto"
+  bitrate: "950M"
+  duration_s: 10
+  omit_s: 2
+  unicast_mode: "sequential"
+  socket_buffer: "4M"
+  forward_port: 5002
+  reverse_port: 5012
+  packet_size: 1024
+  max_loss_pct: 0.0
+  min_throughput_ratio: 0.85
+  mcast_group: "239.255.0.1"
+  mcast_port: 5003
+  mcast_rate_mbps: 80.0
+  mcast_packets: 2000
+  mcast_warmup_packets: 30
+  mcast_timeout_s: 5.0
+
+capture:
+  enabled: true
+  snaplen: 96
+  immediate_mode: true
+
+cwmp:
+  enable: false
+  backend: "mock"
+  mode: "auto"
+  server_ip: "10.10.0.10"
+  unauthorized_ip: "10.10.0.222"
+  transit_cidr: "100.64.251.0/30"
+  docker_subnet: "10.20.0.0/24"
+  docker_bridge: "br-netlab-cwmp"
+  acs_https_port: 40443
+  acs_http_port: 8080
+  cwmp_http_port: 7547
+  file_server_port: 41443
+  stun_port: 3478
+  cpe_cr_port: 7547
+  snmp_port: 161
+  genieacs_nbi_port: 7557
+  genieacs_fs_port: 7567
+  genieacs_ui_port: 3000
+  cwmp_username: "gateway-00%3a11%3a22%3a33%3a44%3a55"
+  cwmp_password: "Password123!"
+  cr_username: "cr_user"
+  cr_password: "cr_password_secret"
+  cr_allowed_subnets: ["10.10.0.0/25", "10.20.0.0/24", "198.51.100.0/24"]
+  tls_enabled: true
+  dns_hosts: ["acs", "prov", "file", "stun"]

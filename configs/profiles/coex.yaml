@@ -1,0 +1,15 @@
+topology:
+  mode: "coex"
+  lan_if: ""
+  lan2_if: ""
+
+wan:
+  dhcp_enable: false
+  dns_enable: false
+  tftp_enable: false
+
+lan:
+  dhcp_client: false
+
+coex:
+  lan2_dhcp_client: true

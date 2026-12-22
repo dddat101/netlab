@@ -1,0 +1,16 @@
+topology:
+  mode: "physical"
+  wan_if: ""
+  lan_if: ""
+  stb_if: ""
+
+wan:
+  dhcp_enable: true
+  dns_enable: true
+  tftp_enable: true
+
+lan:
+  dhcp_client: true
+
+dut:
+  platform: "noop"
