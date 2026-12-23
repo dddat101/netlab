@@ -230,7 +230,34 @@ def test_cert_generation_respects_dry_run_and_existing_files(tmp_path: Path) -> 
     cert.write_text("CERT", encoding="utf-8")
     key.write_text("KEY", encoding="utf-8")
     ensure_tls_certificate(cert_dir2, fake)
-    assert len(fake.history) == 1  # skipped because files already exist
+    req_cmds = [cmd for cmd in fake.history if cmd[:2] == ("openssl", "req")]
+    assert len(req_cmds) == 1  # skipped regeneration because files already exist
+
+
+def test_cert_regenerates_when_san_ip_changes(tmp_path: Path) -> None:
+    from netlab.runner import LocalRunner
+
+    runner = LocalRunner()
+    cert_dir = tmp_path / "certs_san"
+    cert, _ = ensure_tls_certificate(cert_dir, runner, server_ip="10.10.0.10", dns_domain="netlab.test")
+    first_pem = cert.read_text(encoding="utf-8")
+
+    # Matching SAN keeps the existing certificate intact.
+    ensure_tls_certificate(cert_dir, runner, server_ip="10.10.0.10", dns_domain="netlab.test")
+    assert cert.read_text(encoding="utf-8") == first_pem
+
+    # Adding/changing server_ip regenerates the certificate with the new SAN IP.
+    ensure_tls_certificate(
+        cert_dir,
+        runner,
+        server_ip="10.20.0.10",
+        extra_ips=("10.10.0.10",),
+        dns_domain="netlab.test",
+    )
+    san_out = runner.run(["openssl", "x509", "-in", str(cert), "-noout", "-ext", "subjectAltName"]).stdout
+    assert "IP Address:10.20.0.10" in san_out
+    assert "IP Address:10.10.0.10" in san_out
+    assert cert.read_text(encoding="utf-8") != first_pem
 
 
 def test_latency_analyzer_and_atomic_state_persistence(tmp_path: Path) -> None:
