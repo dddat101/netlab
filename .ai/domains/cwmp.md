@@ -1,11 +1,14 @@
 # Module: cwmp
 
+> [!WARNING] [NEEDS_REVERIFY]
+> Associated source file (`src/netlab/cwmp/certs.py`) (modified symbols: `_cert_covers_sans DryRunRunner ensure_tls_certificate`) was modified on 2026-12-23. Verify implementation details against actual source code.
+
 **Source paths:** `src/netlab/cwmp configs/templates/cwmp tests/scenarios/test_cwmp_*.py`
 **Last updated:** 2026-12-19
 **Overall Status:** `[VERIFIED]`
 
 ## 1. Core Execution Flows (Call Graph)
-- `[VERIFIED]` **Core Protocol & Persistence** (`pytest tests/unit/test_cwmp_core.py -v`):
+- `[NEEDS_REVERIFY]` **Core Protocol & Persistence** (`pytest tests/unit/test_cwmp_core.py -v`):
   - `soap.py` builds/parses CWMP SOAP 1.1 envelopes/faults via `xml.etree.ElementTree`, verifies/builds RFC 2617/7616 HTTP Digest headers, and URI-encodes TR-069 special characters (`encode_cwmp_param_value()`).
   - `certs.py` generates RSA 2048 self-signed TLS 1.2 certificates via `CommandRunner` (`openssl req -x509`) with `DryRunRunner` zero-side-effect guard.
   - `latency.py` parses GenieACS YAML debug logs (`analyze_genieacs_debug_log()`, `analyze_debug_text()`) into `RpcLatencySummary` (`schema_version=1`).

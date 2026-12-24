@@ -1,11 +1,14 @@
 # Module: config-runner
 
+> [!WARNING] [NEEDS_REVERIFY]
+> Associated source file (`tests/unit/test_cwmp_core.py`) (modified symbols: `test_cert_generation_respects_dry_run_and_existing_files test_cert_regenerates_when_san_ip_changes`) was modified on 2026-12-23. Verify implementation details against actual source code.
+
 **Source paths:** `src/netlab/config src/netlab/runner src/netlab/exceptions.py`
 **Last updated:** 2026-12-23
 **Overall Status:** `[VERIFIED]`
 
 ## 1. Core Execution Flows (Call Graph)
-- `[VERIFIED]` **Layered Configuration Loading & Validation** (`pytest tests/unit/test_config.py -v` -> 5 passed after isolating `repo_root=tmp_path` from gitignored `*.local.yaml`; `pytest tests/unit/test_cwmp_core.py -v` -> 12 passed at `56ee6e3`):
+- `[NEEDS_REVERIFY]` **Layered Configuration Loading & Validation** (`pytest tests/unit/test_config.py -v` -> 5 passed after isolating `repo_root=tmp_path` from gitignored `*.local.yaml`; `pytest tests/unit/test_cwmp_core.py -v` -> 12 passed at `56ee6e3`):
   - `load_lab_config()` (`src/netlab/config/loader.py:365`) -> loads `configs/profiles/base.yaml` -> resolves `profile` (direct file `Path` or `configs/profiles/<profile>.yaml`) and optional adjacent `<profile>.local.yaml` via `_deep_merge()` (`src/netlab/config/loader.py:85`) -> applies `NETLAB_<SECTION>__<FIELD>` overrides via `_apply_env_overrides()` (`src/netlab/config/loader.py:122`) and `_coerce_env_value()` (`src/netlab/config/loader.py:99`) -> applies dotted CLI overrides via `_apply_cli_overrides()` (`src/netlab/config/loader.py:141`) -> instantiates 9 frozen dataclasses (`topology`, `wan`, `lan`, `coex`, `remote`, `dut`, `wire_rate`, `capture`, `cwmp`) via `_build_section()` (`src/netlab/config/loader.py:156`) -> validates via `_validate_config()` (`src/netlab/config/loader.py:211`).
   - `_validate_config()` (`src/netlab/config/loader.py:211`) validates:
     - Topology, WAN, LAN, coex, remote, wire_rate, capture, and DUT fields (IPs, CIDRs, prefixes, ports including `wan.tftp_port`, rates, enums, and `dut.ssh_mode` in `{"exec", "stdin-shell"}`).
