@@ -4,13 +4,13 @@
 > Associated source file (`src/netlab/cwmp/certs.py`) (modified symbols: `_cert_covers_sans DryRunRunner ensure_tls_certificate`) was modified on 2026-12-23. Verify implementation details against actual source code.
 
 **Source paths:** `src/netlab/cwmp configs/templates/cwmp tests/scenarios/test_cwmp_*.py`
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-24
 **Overall Status:** `[VERIFIED]`
 
 ## 1. Core Execution Flows (Call Graph)
-- `[NEEDS_REVERIFY]` **Core Protocol & Persistence** (`pytest tests/unit/test_cwmp_core.py -v`):
+- `[VERIFIED]` **Core Protocol & Persistence** (`pytest tests/unit/test_cwmp_core.py -v`):
   - `soap.py` builds/parses CWMP SOAP 1.1 envelopes/faults via `xml.etree.ElementTree`, verifies/builds RFC 2617/7616 HTTP Digest headers, and URI-encodes TR-069 special characters (`encode_cwmp_param_value()`).
-  - `certs.py` generates RSA 2048 self-signed TLS 1.2 certificates via `CommandRunner` (`openssl req -x509`) with `DryRunRunner` zero-side-effect guard.
+  - `certs.py` (`ensure_tls_certificate()`, `_cert_covers_sans()`, `_cert_verifies_against_ca()`) executes a 4-step Private-CA workflow via `CommandRunner` (`ca.key`/`ca.crt` with `CA:TRUE` + `keyCertSign`/`cRLSign`, `server.key`/`server.csr`, `server.ext` with `CA:FALSE` + `serverAuth` + SANs, `openssl x509 -req` signing `server.crt` with `ca.srl`, `0o600` key perms, CA reuse across SAN rotations, `DryRunRunner` zero-side-effect guard).
   - `latency.py` parses GenieACS YAML debug logs (`analyze_genieacs_debug_log()`, `analyze_debug_text()`) into `RpcLatencySummary` (`schema_version=1`).
   - `wan.py` encodes DHCPv4 Option 43 sub-option 1 (`encode_dhcp_option43_acs_url()`) for Kea and dnsmasq and emits local WAN DNS records for `cwmp.dns_hosts` -> `cwmp.server_ip`.
 - `[VERIFIED]` **Pure-Python Mock Services & Probes** (`pytest tests/unit/test_cwmp_mock_services.py -v`):

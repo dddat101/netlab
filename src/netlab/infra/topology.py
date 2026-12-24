@@ -577,6 +577,8 @@ class TopologyManager:
         # 2. LAN bridge + endpoints
         nl.create_bridge(t.lan_bridge)
         rollback.push(lambda: nl.delete_link(t.lan_bridge))
+        # Ignore DUT IPv6 RAs on the host LAN bridge to prevent route leaks onto the host
+        nl.sysctl_set(f"net.ipv6.conf.{t.lan_bridge}.accept_ra", 0)
         self._attach_physical_to_bridge(t.lan_if, t.lan_bridge, rollback)
         nl.replace_addr(f"{lan.host_bridge_ip}/{lan.prefix}", t.lan_bridge, check=False)
 
@@ -679,6 +681,7 @@ class TopologyManager:
 
         nl.create_bridge(t.lan_bridge)
         rollback.push(lambda: nl.delete_link(t.lan_bridge))
+        nl.sysctl_set(f"net.ipv6.conf.{t.lan_bridge}.accept_ra", 0)
         self._attach_physical_to_bridge(t.lan_if, t.lan_bridge, rollback)
         nl.replace_addr(f"{lan.host_bridge_ip}/{lan.prefix}", t.lan_bridge, check=False)
 
@@ -696,6 +699,7 @@ class TopologyManager:
 
         nl.create_bridge(t.lan2_bridge)
         rollback.push(lambda: nl.delete_link(t.lan2_bridge))
+        nl.sysctl_set(f"net.ipv6.conf.{t.lan2_bridge}.accept_ra", 0)
         self._attach_physical_to_bridge(t.lan2_if, t.lan2_bridge, rollback)
         nl.replace_addr(f"{coex.host_bridge_ip}/{coex.prefix}", t.lan2_bridge, check=False)
 

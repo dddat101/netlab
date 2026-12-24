@@ -1,7 +1,7 @@
 # Module: infra
 
 **Source paths:** `src/netlab/infra src/netlab/cli`
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-24
 **Overall Status:** `[VERIFIED]`
 
 ## 1. Core Execution Flows (Call Graph)
@@ -10,10 +10,10 @@
   - `_dispatch()` loads `LabConfig`, silences `DryRunRunner` stdout logging when `--dry-run --json` is used on `dut`, `wan`, or `cwmp`, instantiates `NetlinkCli`, `ProcessSupervisor`, `WanServiceManager`, `WanInternetManager`, `LanDhcpManager`, `CwmpServiceManager`, and `TopologyManager`, and dispatches `setup` (including `--wan-internet`/`--no-wan-internet`, `--cwmp`/`--no-cwmp`, `--cwmp-mode`), `cleanup`, `wan` (`start|stop|status|internet [on|off|status]`), `dhcp`, `status`, `diagnose`, `dut`, and `cwmp` (`up|down|status|link-wan|unlink-wan|debug|logs|latency`).
   - `wan start` preserves live WAN Internet state (`state/wan-internet.json` or active topology status); `wan internet on|off` live-restarts `dnsmasq-dns` when running and emits `[WARN]` / `"warnings"` if restart fails.
   - Lazy `__getattr__()` (`src/netlab/cli/__init__.py:10`) prevents `runpy` warnings when running `python3 -m netlab.cli.main`.
-- `[VERIFIED]` **Topology Setup, Safety & LIFO Rollback** (`pytest tests/unit/test_topology_and_safety.py -v` -> 16 passed at `56ee6e3`):
-  - `TopologyManager.setup()` (`src/netlab/infra/topology.py:222`) validates `mode` and `cwmp_mode` (`auto|netns|host`), enforces root via `SafetyGuard.require_root()` (`src/netlab/infra/safety.py:31`) -> creates `_RollbackStack` (`src/netlab/infra/topology.py:138`) -> dispatches to `_setup_virtual()` (`src/netlab/infra/topology.py:310`), `_setup_physical()` (`src/netlab/infra/topology.py:499`), or `_setup_coex()` (`src/netlab/infra/topology.py:662`, rejecting explicit `wan_internet=True` and `cwmp=True`) -> catches `BaseException` (including `KeyboardInterrupt`) to unwind rollback in LIFO order -> persists `state/topology.json` atomically via `save_topology_state()` (`src/netlab/infra/topology.py:85`).
-  - `_setup_physical()` pre-validates `WanInternetManager.resolve_uplink_interface()` alongside `SafetyGuard.assert_safe_test_interface()` before mutating physical NICs, sets `disable_ipv6=1` on `br-test-wan` and `v-wan-h` to prevent host IPv6 RA leakage, and calls `_start_cwmp_if_enabled()` (`src/netlab/infra/topology.py:289`), which pushes `cwmp_manager.down(backend=...)` onto `rollback`, calls `cwmp_manager.up(...)`, and appends returned warnings to `last_warnings`.
-  - `TopologyManager.cleanup()` (`src/netlab/infra/topology.py:771`) releases DHCP, stops WAN services, calls `cwmp_manager.teardown_if_active()`, disables WAN Internet (`WanInternetManager.disable()`), stops PIDs, removes veths (including `v-wan-inet`)/namespaces/bridges/VLANs, restores or downs NICs (skipping default-route interfaces when `--down`), deletes `state/topology.json`, and delegates selective deletion to `purge_data()` (`src/netlab/infra/topology.py:734`).
+- `[VERIFIED]` **Topology Setup, Safety & LIFO Rollback** (`pytest tests/unit/test_topology_and_safety.py -v` -> 16 passed, full `pytest tests/unit -v` -> 159 passed):
+  - `TopologyManager.setup()` (`src/netlab/infra/topology.py:222`) validates `mode` and `cwmp_mode` (`auto|netns|host`), enforces root via `SafetyGuard.require_root()` (`src/netlab/infra/safety.py:31`) -> creates `_RollbackStack` (`src/netlab/infra/topology.py:138`) -> dispatches to `_setup_virtual()` (`src/netlab/infra/topology.py:310`), `_setup_physical()` (`src/netlab/infra/topology.py:499`), or `_setup_coex()` (`src/netlab/infra/topology.py:664`, rejecting explicit `wan_internet=True` and `cwmp=True`) -> catches `BaseException` (including `KeyboardInterrupt`) to unwind rollback in LIFO order -> persists `state/topology.json` atomically via `save_topology_state()` (`src/netlab/infra/topology.py:85`).
+  - `_setup_physical()` pre-validates `WanInternetManager.resolve_uplink_interface()` alongside `SafetyGuard.assert_safe_test_interface()` before mutating physical NICs, sets `disable_ipv6=1` on `br-test-wan` and `v-wan-h` and `accept_ra=0` on `br-test-lan` (and on `br-test-lan`/`br-test-lan2` in `_setup_coex()`) before attaching physical NICs to prevent host IPv6 RA/default-route leakage, and calls `_start_cwmp_if_enabled()` (`src/netlab/infra/topology.py:289`), which pushes `cwmp_manager.down(backend=...)` onto `rollback`, calls `cwmp_manager.up(...)`, and appends returned warnings to `last_warnings`.
+  - `TopologyManager.cleanup()` (`src/netlab/infra/topology.py:775`) releases DHCP, stops WAN services, calls `cwmp_manager.teardown_if_active()`, disables WAN Internet (`WanInternetManager.disable()`), stops PIDs, removes veths (including `v-wan-inet`)/namespaces/bridges/VLANs, restores or downs NICs (skipping default-route interfaces when `--down`), deletes `state/topology.json`, and delegates selective deletion to `purge_data()` (`src/netlab/infra/topology.py:738`).
 - `[VERIFIED]` **WAN Services, Option 43, TFTP & LAN DHCP** (`pytest tests/unit/test_wan_and_dhcp.py -v` -> 14 passed, `test_tftp_server.py` -> 14 passed at `56ee6e3`):
   - `WanServiceManager.start()` (`src/netlab/infra/wan.py:444`) accepts optional `internet_enable`, renders templates via `render_template()` (`src/netlab/infra/wan.py:100`) with RA flags from `_resolve_ra_flags()` (`src/netlab/infra/wan.py:91`) and optional DHCPv4 Option 43 ACS URL encoded by `encode_dhcp_option43_acs_url()` (`src/netlab/infra/wan.py:32`, TLV `0x01 <len> <ascii>`) -> starts `_start_kea_v4()`, `_start_radvd()`, `_start_kea_v6()` (with `dnsmasq-wan` fallback under `auto`) -> starts local WAN DNS via `_start_local_dns()` (`src/netlab/infra/wan.py:283`, adding `server=<dns>` forwarders and omitting `local=/example.com/` only when `internet_enable=True`) and optional TFTP (`_start_local_tftp()` at `src/netlab/infra/wan.py:381`). `restart_local_dns()` (`src/netlab/infra/wan.py:434`) updates `dnsmasq-dns` live on `wan internet on|off`.
   - `LanDhcpManager.start()` (`src/netlab/infra/dhcp_client.py:129`) writes IPv4-safe `state/udhcpc_hook.sh` via `_ensure_udhcpc_hook()` (`src/netlab/infra/dhcp_client.py:107`) and runs `udhcpc` (falling back to `dhclient -4 -nw`) + optional `dhclient -6 -nw`.
@@ -41,8 +41,8 @@
 ### Public API:
 - `main()` (`src/netlab/cli/main.py:351`)
 - `setup()` (`src/netlab/infra/topology.py:222`)
-- `cleanup()` (`src/netlab/infra/topology.py:771`)
-- `purge_data()` (`src/netlab/infra/topology.py:734`)
+- `cleanup()` (`src/netlab/infra/topology.py:775`)
+- `purge_data()` (`src/netlab/infra/topology.py:738`)
 - `save_topology_state()` (`src/netlab/infra/topology.py:85`)
 - `load_topology_state()` (`src/netlab/infra/topology.py:109`)
 - `save_wan_internet_state()` (`src/netlab/infra/wan_internet.py:60`)
@@ -77,7 +77,7 @@
 - `_start_cwmp_if_enabled()` (`src/netlab/infra/topology.py:289`) [internal]
 - `_setup_virtual()` (`src/netlab/infra/topology.py:310`) [internal]
 - `_setup_physical()` (`src/netlab/infra/topology.py:499`) [internal]
-- `_setup_coex()` (`src/netlab/infra/topology.py:662`) [internal]
+- `_setup_coex()` (`src/netlab/infra/topology.py:664`) [internal]
 - `_derive_transit_endpoints()` (`src/netlab/infra/wan_internet.py:117`) [internal]
 - `_cleanup_chains()` (`src/netlab/infra/wan_internet.py:244`) [internal]
 - `_unwind_partial()` (`src/netlab/infra/wan_internet.py:346`) [internal]

@@ -116,15 +116,17 @@ sudo netlab --profile physical cwmp down --backend genieacs
 
 ## Documentation
 
+See [docs/README.md](docs/README.md) for the full documentation index and layout conventions.
+
 | Guide | Description |
 | :--- | :--- |
-| [Architecture & Topology](docs/architecture.md) | Package layout, `virtual`/`physical`/`coex` topologies, IP plan, lifecycle contract, and safety guardrails. |
-| [Configuration Reference](docs/configuration.md) | Layered precedence, profiles, all 9 YAML config sections (including `cwmp`), environment variables, and IPv6 WAN modes. |
-| [CLI & Pytest Reference](docs/cli-reference.md) | Complete reference for `netlab` subcommands (including `netlab cwmp`), `pytest` flags, markers, fixtures, and exit semantics. |
-| [Wire-Rate Scenarios & Schemas](docs/scenarios-wire-rate.md) | `TC-WR-01` & `TC-WR-02` methodology, `PERF` protocol, `.pcap` capture, and `schema_version: 1` JSON schemas. |
-| [CWMP (TR-069) Architecture](docs/cwmp-architecture.md) | End-to-end 4-plane CWMP architecture (Web UI, Gateway TR-181/BDK, `netlab.cwmp` Pure L3 zero-NAT routing, and verification layers). |
-| [CWMP (TR-069) Verification Guide](docs/cwmp.md) | Operational guide for `mock` & GenieACS backends, DHCP Option 43, `netlab cwmp` CLI, `TC-CWMP-01..05` & `TC-CWMP-LIVE-01`, NBI client, and troubleshooting. |
-| [Developer & Troubleshooting Guide](docs/developer-guide.md) | Writing custom DUT adapters, adding scenarios, offline unit testing patterns, and troubleshooting. |
+| [Architecture Overview](docs/architecture/overview.md) | Package layout, `virtual`/`physical`/`coex` topologies, IP plan, lifecycle contract, and safety guardrails. |
+| [Topology Engineering](docs/architecture/topology-engineering.md) | Deep dive into multi-plane topology diagrams, Linux primitives, IPv6 RA isolation, double-NAT vs pure L3 firewalls, and verification playbook. |
+| [Configuration Reference](docs/reference/configuration.md) | Layered precedence, profiles, all 9 YAML config sections (including `cwmp`), environment variables, and IPv6 WAN modes. |
+| [CLI & Pytest Reference](docs/reference/cli.md) | Complete reference for `netlab` subcommands (including `netlab cwmp`), `pytest` flags, markers, fixtures, and exit semantics. |
+| [Wire-Rate Scenarios & Schemas](docs/scenarios/wire-rate.md) | `TC-WR-01` & `TC-WR-02` methodology, `PERF` protocol, `.pcap` capture, and `schema_version: 1` JSON schemas. |
+| [CWMP (TR-069) Docs](docs/subsystems/cwmp/README.md) | Operational guide for `mock` & GenieACS backends, DHCP Option 43, `netlab cwmp` CLI, `TC-CWMP-01..05` & `TC-CWMP-LIVE-01`, plus [Architecture](docs/subsystems/cwmp/architecture.md) and [Troubleshooting](docs/subsystems/cwmp/troubleshooting.md). |
+| [Developer & Troubleshooting Guide](docs/guides/developer-guide.md) | Writing custom DUT adapters, adding scenarios, offline unit testing patterns, and troubleshooting. |
 
 ## Repository Layout
 

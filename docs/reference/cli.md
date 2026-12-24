@@ -132,7 +132,7 @@ netlab [--profile physical] dut upgrade <image> [--netns <ns> | --host-net] [--p
 Semantic exit codes for `netlab dut`: `0` (success), `1` (execution / `DutUpgradeError`), `2` (`ConfigError` / `PrivilegeError`), `4` (`DutConnectivityError`).
 
 ### `netlab cwmp`
-Manage pure-Python CWMP mock servers, GenieACS Docker stack + Dual-Vantage WAN interconnect, debug filters, logs, and RPC latency analysis (see `docs/cwmp.md`):
+Manage pure-Python CWMP mock servers, GenieACS Docker stack + Dual-Vantage WAN interconnect, debug filters, logs, and RPC latency analysis (see [CWMP Operational Guide](../subsystems/cwmp/README.md)):
 
 ```bash
 sudo netlab cwmp up [--backend mock|genieacs] [--mode auto|netns|host] [--dry-run] [--json]

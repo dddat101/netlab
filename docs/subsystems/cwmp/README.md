@@ -2,7 +2,7 @@
 
 `netlab` provides a native, pure-Python CWMP (TR-069) verification subsystem (`src/netlab/cwmp/`) with zero extra Python package dependencies beyond `netlab`'s baseline (`pyyaml`, `pytest`). It replaces standalone Bash CWMP labs by running directly on top of `netlab`'s topology, WAN DHCP/DNS, `ProcessSupervisor`, `CaptureManager`, `Scorecard`, and `devflow` orchestration.
 
-For full system, control-plane, module layering, and Pure L3 packet-flow details, see [CWMP (TR-069) Architecture](cwmp-architecture.md). For bottom-up debugging, NGINX/Docker pitfalls, and self-service diagnostics, see [CWMP Troubleshooting Guide](cwmp-troubleshooting.md).
+For full system, control-plane, module layering, and Pure L3 packet-flow details, see [CWMP (TR-069) Architecture](architecture.md). For bottom-up debugging, NGINX/Docker pitfalls, and self-service diagnostics, see [CWMP Troubleshooting Guide](troubleshooting.md).
 
 ---
 

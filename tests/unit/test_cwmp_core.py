@@ -220,33 +220,62 @@ def test_cert_generation_respects_dry_run_and_existing_files(tmp_path: Path) -> 
     cert_dir = tmp_path / "certs_dry"
     ensure_tls_certificate(cert_dir, dry, server_ip="10.10.0.10", dns_domain="netlab.test")
     assert not cert_dir.exists()
-    assert any("openssl req -x509" in " ".join(cmd) for cmd in dry.history)
+    joined_cmds = [" ".join(cmd) for cmd in dry.history]
+    assert any("openssl genrsa -out" in c and "ca.key" in c for c in joined_cmds)
+    assert any("openssl req -new -x509" in c and "basicConstraints=critical,CA:TRUE" in c for c in joined_cmds)
+    assert any("openssl genrsa -out" in c and "server.key" in c for c in joined_cmds)
+    assert any("openssl req -new -key" in c and "server.csr" in c for c in joined_cmds)
+    assert any("openssl x509 -req -in" in c and "-extfile" in c for c in joined_cmds)
 
     fake = FakeCommandRunner()
     cert_dir2 = tmp_path / "certs_fake"
     cert, key = ensure_tls_certificate(cert_dir2, fake, server_ip="10.10.0.10", dns_domain="netlab.test")
-    assert len(fake.history) == 1
-    assert "IP:10.10.0.10" in " ".join(fake.history[0])
+    assert len(fake.history) == 5
+    ext_text = (cert_dir2 / "server.ext").read_text(encoding="utf-8")
+    assert "basicConstraints=critical,CA:FALSE" in ext_text
+    assert "keyUsage=critical,digitalSignature,keyEncipherment" in ext_text
+    assert "extendedKeyUsage=serverAuth" in ext_text
+    assert "IP:10.10.0.10" in ext_text
+
+    (cert_dir2 / "ca.key").write_text("CAKEY", encoding="utf-8")
+    (cert_dir2 / "ca.crt").write_text("CACERT", encoding="utf-8")
     cert.write_text("CERT", encoding="utf-8")
     key.write_text("KEY", encoding="utf-8")
     ensure_tls_certificate(cert_dir2, fake)
-    req_cmds = [cmd for cmd in fake.history if cmd[:2] == ("openssl", "req")]
-    assert len(req_cmds) == 1  # skipped regeneration because files already exist
+    sign_cmds = [cmd for cmd in fake.history if cmd[:3] == ("openssl", "x509", "-req")]
+    assert len(sign_cmds) == 1  # skipped regeneration because CA + server files already exist
 
 
-def test_cert_regenerates_when_san_ip_changes(tmp_path: Path) -> None:
+def test_cert_regenerates_when_san_ip_changes_and_reuses_ca(tmp_path: Path) -> None:
+    import stat
+
     from netlab.runner import LocalRunner
 
     runner = LocalRunner()
     cert_dir = tmp_path / "certs_san"
-    cert, _ = ensure_tls_certificate(cert_dir, runner, server_ip="10.10.0.10", dns_domain="netlab.test")
-    first_pem = cert.read_text(encoding="utf-8")
+    cert, key = ensure_tls_certificate(cert_dir, runner, server_ip="10.10.0.10", dns_domain="netlab.test")
+    ca_cert = cert_dir / "ca.crt"
+    ca_key = cert_dir / "ca.key"
+    first_ca_pem = ca_cert.read_text(encoding="utf-8")
+    first_srv_pem = cert.read_text(encoding="utf-8")
 
-    # Matching SAN keeps the existing certificate intact.
+    # Verify private key permissions and CA/leaf X.509 constraints.
+    assert stat.S_IMODE(ca_key.stat().st_mode) == 0o600
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    ca_ext = runner.run(["openssl", "x509", "-in", str(ca_cert), "-noout", "-text"]).stdout
+    assert "CA:TRUE" in ca_ext
+    assert "Certificate Sign" in ca_ext
+    srv_ext = runner.run(["openssl", "x509", "-in", str(cert), "-noout", "-text"]).stdout
+    assert "CA:FALSE" in srv_ext
+    assert "TLS Web Server Authentication" in srv_ext
+    assert runner.run(["openssl", "verify", "-CAfile", str(ca_cert), str(cert)]).returncode == 0
+
+    # Matching SAN keeps both CA and server certificate intact.
     ensure_tls_certificate(cert_dir, runner, server_ip="10.10.0.10", dns_domain="netlab.test")
-    assert cert.read_text(encoding="utf-8") == first_pem
+    assert cert.read_text(encoding="utf-8") == first_srv_pem
+    assert ca_cert.read_text(encoding="utf-8") == first_ca_pem
 
-    # Adding/changing server_ip regenerates the certificate with the new SAN IP.
+    # Adding/changing server_ip re-signs server.crt with new SANs while reusing ca.crt.
     ensure_tls_certificate(
         cert_dir,
         runner,
@@ -257,7 +286,9 @@ def test_cert_regenerates_when_san_ip_changes(tmp_path: Path) -> None:
     san_out = runner.run(["openssl", "x509", "-in", str(cert), "-noout", "-ext", "subjectAltName"]).stdout
     assert "IP Address:10.20.0.10" in san_out
     assert "IP Address:10.10.0.10" in san_out
-    assert cert.read_text(encoding="utf-8") != first_pem
+    assert cert.read_text(encoding="utf-8") != first_srv_pem
+    assert ca_cert.read_text(encoding="utf-8") == first_ca_pem
+    assert runner.run(["openssl", "verify", "-CAfile", str(ca_cert), str(cert)]).returncode == 0
 
 
 def test_latency_analyzer_and_atomic_state_persistence(tmp_path: Path) -> None:

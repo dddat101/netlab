@@ -172,6 +172,8 @@ def test_topology_virtual_physical_and_coex_wire_expected_namespaces_and_state(t
     assert state_c.mode == "coex"
     assert state_c.namespaces == ("ns-pc", "ns-pc2")
     assert state_c.bridges == ("br-test-lan", "br-test-lan2")
+    assert ("sysctl", "-q", "-w", "net.ipv6.conf.br-test-lan.accept_ra=0") in fake_c.history
+    assert ("sysctl", "-q", "-w", "net.ipv6.conf.br-test-lan2.accept_ra=0") in fake_c.history
 
 
 def test_cleanup_restores_nics_deletes_vlans_and_non_root_purge_works(tmp_path: Path) -> None:
@@ -421,6 +423,10 @@ def test_physical_setup_disables_ipv6_on_wan_bridge_and_veth_and_wires_wan_inter
     ).setup(wan_internet=False)
     assert ("sysctl", "-q", "-w", "net.ipv6.conf.br-test-wan.disable_ipv6=1") in fake_off.history
     assert ("sysctl", "-q", "-w", "net.ipv6.conf.v-wan-h.disable_ipv6=1") in fake_off.history
+    accept_ra_cmd = ("sysctl", "-q", "-w", "net.ipv6.conf.br-test-lan.accept_ra=0")
+    attach_lan_cmd = ("ip", "link", "set", "dev", "enxlan", "master", "br-test-lan")
+    assert accept_ra_cmd in fake_off.history
+    assert fake_off.history.index(accept_ra_cmd) < fake_off.history.index(attach_lan_cmd)
     assert "inet.enable" not in events
     assert wan_internet_args == [False]
 

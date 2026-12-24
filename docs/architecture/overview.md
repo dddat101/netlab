@@ -119,7 +119,7 @@ IPv6 defaults (`ip_version: "dual"`):
 - Delegated prefix pool (`IA_PD`): `2001:db8:100::/56` (delegated `/60`), virtual DUT LAN gateway `2001:db8:100::1/64`.
 - Authoritative local WAN DNS zone: `netlab.test` (plus NXDOMAIN authoritative zones `invalid` and `example.com`).
 - Built-in WAN TFTP server (`tftp-wan`, enabled by default in `physical` profile): binds UDP port `69` on `10.10.0.1` and `2001:db8:10::1` inside `ns-wan`, storing uploaded/served files under `state/tftp/`.
-- CWMP (TR-069) management endpoints inside `ns-wan` (see `docs/cwmp.md`): secondary server IP `10.10.0.10/24` (`cwmp.server_ip`), unauthorized WAN ACL probe IP `10.10.0.222/24` (`cwmp.unauthorized_ip`), and isolated GenieACS Dual-Vantage transit `100.64.251.0/30` (`v-cwmp-host <-> eth-cwmp`, disjoint from `wan.internet_transit_cidr` `100.64.250.0/30`).
+- CWMP (TR-069) management endpoints inside `ns-wan` (see [CWMP Operational Guide](../subsystems/cwmp/README.md)): secondary server IP `10.10.0.10/24` (`cwmp.server_ip`), unauthorized WAN ACL probe IP `10.10.0.222/24` (`cwmp.unauthorized_ip`), and isolated GenieACS Dual-Vantage transit `100.64.251.0/30` (`v-cwmp-host <-> eth-cwmp`, disjoint from `wan.internet_transit_cidr` `100.64.250.0/30`).
 
 ---
 

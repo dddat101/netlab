@@ -3,8 +3,8 @@
 A self-service debugging playbook for diagnosing TR-069 / GenieACS failures across `netlab`'s Docker + NGINX Pure L3 stack (and comparing against native host installs). Work through the layers **bottom-up** so each command rules out one layer in seconds.
 
 Related docs:
-- Operational guide: [cwmp.md](cwmp.md)
-- System architecture & packet flow: [cwmp-architecture.md](cwmp-architecture.md)
+- Operational guide: [CWMP Operational Guide](README.md)
+- System architecture & packet flow: [CWMP Architecture](architecture.md)
 
 ---
 
